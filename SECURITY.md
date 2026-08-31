@@ -22,7 +22,7 @@ The Adafruit 0.11.0 bootloader used by this port predates Nordic's firmware-driv
 
 APPROTECT blocks direct debugger access. It does not make the device resistant to an attacker who can enter the stock Adafruit bootloader.
 
-The stock bootloader exposes `CURRENT.UF2` and accepts unsigned application images. A person with physical access can replace OpenSK with firmware that reads the credential store through the CPU. The current release therefore provides **no verified secure-boot, anti-rollback, or physical-tamper boundary**.
+The stock bootloader exposes `CURRENT.UF2` through `USER_FLASH_END = 0xea000`. That range directly includes the credential store at `0xda000..0xe0000`. It also accepts unsigned nRF52840 application images, so a person with physical access can both read the current store and replace OpenSK with firmware that reads it through the CPU. The current release therefore provides **no verified secure-boot, anti-rollback, or physical-tamper boundary**.
 
 Physical hardening requires a separate bootloader design that removes application readback and accepts only authenticated firmware. Until then, APPROTECT is defense in depth against SWD readout, not protection against a hostile holder of the board.
 

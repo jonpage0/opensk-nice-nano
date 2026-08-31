@@ -17,14 +17,14 @@ fn factory_config() -> (u32, u32) {
 
 /// Exact nRF52840 condition from Nordic MDK `nrf52_errata_171()`.
 fn errata_171_applies() -> bool {
-    let (config, _) = factory_config();
-    config == 0x08
+    let (config, revision) = factory_config();
+    config == 0x08 && revision <= 0x03
 }
 
 /// Exact nRF52840 condition from Nordic MDK `nrf52_errata_187()`.
 fn errata_187_applies() -> bool {
     let (config, revision) = factory_config();
-    config == 0x08 && revision != 0x00
+    config == 0x08 && (0x01 ..= 0x03).contains(&revision)
 }
 
 pub fn pre_enable() {

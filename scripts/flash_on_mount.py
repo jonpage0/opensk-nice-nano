@@ -34,16 +34,18 @@ def wait_and_flash(source: Path, mount: Path, timeout: float) -> None:
                     written += dst.write(chunk)
                 os.fsync(dst.fileno())
         except OSError as error:
-            # UF2 bootloaders reboot immediately after receiving the final
-            # block. macOS can report ENXIO/EIO while closing a complete copy.
-            detached_after_complete_copy = (
-                written == expected
-                and not mount.exists()
-                and error.errno in {errno.ENXIO, errno.EIO, errno.ENOENT}
-            )
-            if detached_after_complete_copy:
+            retriable_detach = error.errno in {errno.ENXIO, errno.EIO, errno.ENOENT}
+            if retriable_detach and written == expected:
                 print(f"flashed {source.name}; device rebooted")
                 return
+            if retriable_detach:
+                print(
+                    f"partial copy {written}/{expected}; "
+                    "double-tap reset to retry",
+                    flush=True,
+                )
+                time.sleep(0.5)
+                continue
             raise SystemExit(
                 f"flash failed after {written}/{expected} bytes: {error}"
             ) from error

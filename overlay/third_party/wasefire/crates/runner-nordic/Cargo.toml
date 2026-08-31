@@ -139,9 +139,9 @@ _software-crypto = [
 _usb = []
 _vendor = ["wasefire-scheduler/board-api-vendor"]
 
-# Vendored from nrf-rs/nrf-usbd @ c615907 with one fix: the erratum 171/187
-# workarounds are gated on FICR.INFO.VARIANT. Upstream applies them
-# unconditionally, which kills the USBD receiver on rev 3 (AAD0+) silicon.
+# Vendored from nrf-rs/nrf-usbd @ c615907. The erratum 171/187
+# workarounds use Nordic MDK's exact factory-configuration predicates instead
+# of applying unconditionally.
 [patch.crates-io.nrf-usbd]
 path = "../../third_party/nrf-usbd"
 

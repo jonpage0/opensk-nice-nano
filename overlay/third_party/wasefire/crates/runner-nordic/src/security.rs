@@ -18,6 +18,11 @@ use nrf52840_hal::pac::{NVMC, UICR};
 /// Recovering debug access requires CTRL-AP ERASEALL, which erases all flash,
 /// UICR, and credentials.
 pub fn enable(nvmc: &NVMC, uicr: &UICR) {
+    if has_hardened_approtect() {
+        // Nordic system_nrf52_approtect.h: write zero once to prevent any
+        // later firmware from opening the software branch during this boot.
+        unsafe { (0x4000_0550 as *mut u32).write_volatile(0) };
+    }
     if !uicr.approtect.read().pall().is_enabled() {
         nvmc.config.write(|w| w.wen().wen());
         wait_ready(nvmc);
@@ -26,12 +31,6 @@ pub fn enable(nvmc: &NVMC, uicr: &UICR) {
         nvmc.config.write(|w| w.wen().ren());
         wait_ready(nvmc);
         cortex_m::peripheral::SCB::sys_reset();
-    }
-
-    if has_hardened_approtect() {
-        // Nordic system_nrf52_approtect.h: write zero once to prevent firmware
-        // from opening the software branch before the next reset.
-        unsafe { (0x4000_0550 as *mut u32).write_volatile(0) };
     }
 }
 

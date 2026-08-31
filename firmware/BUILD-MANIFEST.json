@@ -1,0 +1,29 @@
+{
+  "schemaVersion": 1,
+  "generatedAt": "2026-08-31T05:54:05.000560+00:00",
+  "repositoryCommit": "dc0861503cec7b2a7701b285ef121dded3e19016",
+  "openSKRevision": "b3b16fb3af12bd8249b9e2a6b4b5869d9036ccda",
+  "wasefireRevision": "6d8f4fc9714004af9d86b4218da0ce6d52db84f4",
+  "rustc": "rustc 1.98.0-nightly (d595fce01 2026-06-02)\nbinary: rustc\ncommit-hash: d595fce01043347bf7f80e85b76dcc41b59a3e6e\ncommit-date: 2026-06-02\nhost: aarch64-apple-darwin\nrelease: 1.98.0-nightly\nLLVM version: 22.1.6",
+  "target": "thumbv7em-none-eabi",
+  "productionFeatures": [
+    "usb-ctap",
+    "approtect"
+  ],
+  "diagnosticFeatures": [
+    "usb-ctap",
+    "supermini-diagnostic"
+  ],
+  "artifacts": [
+    {
+      "file": "opensk-supermini-nrf52840-diagnostic.uf2",
+      "bytes": 30208,
+      "sha256": "d927a5a26eb8066e27a81e1f2b2c869f9a61e1ede5f68ef5f5e03fe8b6698869"
+    },
+    {
+      "file": "opensk-supermini-nrf52840.uf2",
+      "bytes": 303616,
+      "sha256": "39795320decfd4be76d619891447d9d8ac75a3a7d1fb54ae6b2142e1b64de85b"
+    }
+  ]
+}
