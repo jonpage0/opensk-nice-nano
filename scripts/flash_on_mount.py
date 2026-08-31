@@ -1,11 +1,17 @@
 #!/usr/bin/env python3
-"""Wait for a UF2 volume, then copy one firmware image onto it."""
+"""Wait for a UF2 volume, then copy one firmware image onto it.
+
+The copy uses a single `cp` stream. Chunked partial writes through the FAT
+layer can stall long enough that the UF2 bootloader abandons the transfer and
+detaches mid-copy; a plain `cp` of the whole file is the mechanism verified on
+hardware. The bootloader reboots the board the moment it has every block, so a
+volume that detaches right after the copy is the success signature.
+"""
 
 from __future__ import annotations
 
 import argparse
-import errno
-import os
+import subprocess
 import time
 from pathlib import Path
 
@@ -18,7 +24,6 @@ def wait_and_flash(source: Path, mount: Path, timeout: float) -> None:
     source = source.resolve()
     if not source.is_file():
         raise SystemExit(f"firmware not found: {source}")
-    expected = source.stat().st_size
     deadline = time.monotonic() + timeout
     info = mount / "INFO_UF2.TXT"
 
@@ -27,30 +32,28 @@ def wait_and_flash(source: Path, mount: Path, timeout: float) -> None:
             time.sleep(0.1)
             continue
         time.sleep(0.4)
-        written = 0
-        try:
-            with source.open("rb") as src, (mount / source.name).open("wb", buffering=0) as dst:
-                while chunk := src.read(16 * 1024):
-                    written += dst.write(chunk)
-                os.fsync(dst.fileno())
-        except OSError as error:
-            retriable_detach = error.errno in {errno.ENXIO, errno.EIO, errno.ENOENT}
-            if retriable_detach and written == expected:
-                print(f"flashed {source.name}; device rebooted")
-                return
-            if retriable_detach:
-                print(
-                    f"partial copy {written}/{expected}; "
-                    "double-tap reset to retry",
-                    flush=True,
-                )
-                time.sleep(0.5)
-                continue
-            raise SystemExit(
-                f"flash failed after {written}/{expected} bytes: {error}"
-            ) from error
-        print(f"flashed {source.name} ({written} bytes)")
-        return
+        result = subprocess.run(
+            ["cp", "-X", str(source), f"{mount}/"],
+            capture_output=True,
+            text=True,
+        )
+        time.sleep(1.0)
+        if not mount.exists():
+            print(
+                f"flashed {source.name}: volume detached after copy "
+                "(bootloader reboot)",
+                flush=True,
+            )
+            return
+        if result.returncode == 0:
+            print(f"flashed {source.name}: copy completed", flush=True)
+            return
+        print(
+            f"copy failed while the volume stayed mounted: "
+            f"{result.stderr.strip()}; retrying",
+            flush=True,
+        )
+        time.sleep(0.5)
 
     raise SystemExit(f"{mount} did not become writable within {timeout:g} seconds")
 

@@ -42,7 +42,7 @@ The port contains these compatibility changes:
 - forced reconnect after platform initialization;
 - HFXO stop/start when the bootloader leaves the external clock running.
 
-The overnight debugging session did not isolate every change independently. Do not describe any one item as the sole root cause without a separate removal test.
+These changes were tested together. No individual change should be described as the sole cause without a separate removal test.
 
 ## Control test
 

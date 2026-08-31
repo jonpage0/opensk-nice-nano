@@ -21,7 +21,7 @@ You need:
 
 - a SuperMini nRF52840 board with the nice!nano-compatible pinout;
 - a USB-C data cable;
-- a normally open momentary switch between P0.24 and GND, or tweezers for initial testing.
+- a normally open momentary switch between P0.24 and GND.
 
 The tested board uses P0.15 for its status LED. Clone variants may use a different LED color.
 
