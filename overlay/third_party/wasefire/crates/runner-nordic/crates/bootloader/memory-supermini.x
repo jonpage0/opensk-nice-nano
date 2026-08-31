@@ -1,3 +1,4 @@
+/* Modified 2026 by Jon Page: SuperMini nRF52840 support. */
 /* SuperMini / nice!nano-compatible nRF52840 behind S140 6.1.1. */
 
 MEMORY {

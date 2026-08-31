@@ -1,3 +1,4 @@
+/* Modified 2026 by Jon Page: SuperMini nRF52840 support. */
 /* Direct SuperMini diagnostic: native runner starts at Adafruit USER_FLASH_START. */
 
 /* RAM: preserve Nordic MBR forwarding word at 0x20000000. */

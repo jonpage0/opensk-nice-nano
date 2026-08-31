@@ -1,0 +1,31 @@
+name: firmware
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: sudo apt-get update && sudo apt-get install -y libusb-1.0-0-dev pkg-config
+      - run: rustup toolchain install nightly-2026-06-03 --profile minimal --component rust-src,llvm-tools-preview --target thumbv7em-none-eabi
+      - run: bash -n setup.sh scripts/build_firmware.sh
+      - run: python3 -m py_compile scripts/*.py
+      - run: ./setup.sh
+      - name: Build production and diagnostic firmware
+        run: |
+          set -o pipefail
+          ./scripts/build_firmware.sh 2>&1 | tee build.log
+          if grep -q '^warning:' build.log; then
+            echo 'firmware build emitted warnings' >&2
+            exit 1
+          fi
+      - run: python3 scripts/verify_uf2.py dist/*.uf2
+      - uses: actions/upload-artifact@v4
+        with:
+          name: firmware
+          path: |
+            dist/*.uf2
+            dist/SHA256SUMS

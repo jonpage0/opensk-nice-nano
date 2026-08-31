@@ -1,3 +1,4 @@
+# Modified 2026 by Jon Page: SuperMini nRF52840 support.
 [package]
 name = "runner-nordic"
 version = "0.1.0"
@@ -95,6 +96,10 @@ board-dongle = ["_gpio_port1", "header/board-dongle"]
 board-makerdiary = ["header/board-dongle"]
 board-supermini = ["header/board-supermini"]
 board-supermini-direct = ["header/board-supermini"]
+
+# SuperMini-specific release controls.
+approtect = []
+supermini-diagnostic = []
 
 # Exactly one is enabled by xtask.
 debug = [

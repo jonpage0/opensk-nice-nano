@@ -1,3 +1,4 @@
+# Modified 2026 by Jon Page: SuperMini nRF52840 support.
 [package]
 name = "header"
 version = "0.1.0"

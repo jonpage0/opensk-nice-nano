@@ -1,4 +1,5 @@
 // Copyright 2022 Google LLC
+// Modified 2026 by Jon Page: SuperMini nRF52840 support.
 //
 // Licensed under the Apache License, Version 2.0 (the "License");
 // you may not use this file except in compliance with the License.
@@ -21,6 +22,8 @@
 extern crate alloc;
 
 mod allocator;
+#[cfg(feature = "approtect")]
+mod security;
 mod board;
 mod storage;
 #[cfg(feature = "debug")]
@@ -28,7 +31,7 @@ mod systick;
 
 use core::cell::RefCell;
 use core::mem::MaybeUninit;
-#[cfg(feature = "board-supermini-direct")]
+#[cfg(feature = "supermini-diagnostic")]
 use core::sync::atomic::{AtomicU8, Ordering};
 
 use cortex_m::peripheral::NVIC;
@@ -36,7 +39,9 @@ use cortex_m_rt::entry;
 use critical_section::Mutex;
 #[cfg(feature = "debug")]
 use defmt_rtt as _;
-use embedded_hal::digital::{InputPin, OutputPin};
+use embedded_hal::digital::InputPin;
+#[cfg(feature = "supermini-diagnostic")]
+use embedded_hal::digital::OutputPin;
 #[cfg(feature = "aes128-ccm")]
 use nrf52840_hal::ccm::{Ccm, DataRate};
 use nrf52840_hal::clocks::{self, ExternalOscillator, Internal, LfOscStopped};
@@ -134,17 +139,15 @@ struct State {
 pub enum Board {}
 
 static STATE: Mutex<RefCell<Option<State>>> = Mutex::new(RefCell::new(None));
-#[cfg(feature = "board-supermini-direct")]
+#[cfg(feature = "supermini-diagnostic")]
 static USB_DIAG_STAGE: AtomicU8 = AtomicU8::new(0);
 
 fn with_state<R>(f: impl FnOnce(&mut State) -> R) -> R {
     critical_section::with(|cs| f(STATE.borrow_ref_mut(cs).as_mut().unwrap()))
 }
 
-#[cfg(feature = "board-supermini-direct")]
+#[cfg(feature = "supermini-diagnostic")]
 fn diag_blip(n: u32) {
-    // Blocking breadcrumb: n short LED flashes, then a gap. Marks init progress
-    // so a hang's location is readable from the last count seen.
     let p0 = unsafe { &*nrf52840_hal::pac::P0::ptr() };
     p0.dirset.write(|w| unsafe { w.bits(1 << 15) });
     for _ in 0..n {
@@ -157,6 +160,10 @@ fn diag_blip(n: u32) {
 }
 
 #[entry]
+#[cfg_attr(
+    feature = "supermini-diagnostic",
+    allow(unreachable_code, unused_mut, unused_variables)
+)]
 fn main() -> ! {
     static mut CLOCKS: MaybeUninit<Clocks> = MaybeUninit::uninit();
     static mut USB_BUS: MaybeUninit<UsbBusAllocator<Usb>> = MaybeUninit::uninit();
@@ -168,32 +175,20 @@ fn main() -> ! {
     systick::init(c.SYST);
     log::debug!("Runner starts.");
     let p = nrf52840_hal::pac::Peripherals::take().unwrap();
+    #[cfg(feature = "approtect")]
+    security::enable(&p.NVMC, &p.UICR);
     let port0 = gpio::p0::Parts::new(p.P0);
-    // The SuperMini switches its external VCC / onboard LED rail with P0.13.
-    // Keep it driven high so the diagnostic LED has a full, stable supply.
+    // The tested SuperMini board powers its onboard status LED through P0.13.
     #[cfg(feature = "board-supermini-direct")]
     let _ext_vcc = port0.p0_13.into_push_pull_output(Level::High);
-    #[cfg(feature = "board-supermini-direct")]
+    #[cfg(feature = "supermini-diagnostic")]
     USB_DIAG_STAGE.store(1, Ordering::Relaxed);
-    #[cfg(feature = "board-supermini-direct")]
-    {
-        // Early visibility: drive the onboard LED on at main entry, before any
-        // blocking wait. Solid LED that never changes = hang in early init.
-        let p0 = unsafe { &*nrf52840_hal::pac::P0::ptr() };
-        p0.dirset.write(|w| unsafe { w.bits(1 << 15) });
-        p0.outset.write(|w| unsafe { w.bits(1 << 15) });
-    }
     #[cfg(feature = "_gpio_port1")]
     let port1 = gpio::p1::Parts::new(p.P1);
-    // Direct-board diagnostic probes, exposed on the SuperMini edge:
-    // P0.31 = runner entered main, P0.22 = USB device built/pull-up enabled,
-    // P0.20 = at least one usb_dev.poll() call returned.
-    #[cfg(feature = "board-supermini-direct")]
+    #[cfg(feature = "supermini-diagnostic")]
     let _probe_main = port0.p0_31.into_push_pull_output(Level::High);
-    #[cfg(feature = "board-supermini-direct")]
+    #[cfg(feature = "supermini-diagnostic")]
     let mut probe_usb = port0.p0_22.into_push_pull_output(Level::Low);
-    #[cfg(feature = "board-supermini-direct")]
-    let mut probe_poll = port0.p0_20.into_push_pull_output(Level::Low);
     #[cfg(feature = "board-devkit")]
     let buttons = [
         Button::new(port0.p0_11.into_pullup_input().degrade()),
@@ -267,10 +262,8 @@ fn main() -> ! {
     };
     #[cfg(feature = "board-supermini-direct")]
     {
-        // Adafruit's bootloader/factory firmware also uses USBD. Force the
-        // peripheral back to a disabled, event-free state before nrf-usbd
-        // performs its enable sequence; otherwise a stale READY can expose the
-        // pull-up without a functioning bus-reset/EP0 state machine.
+        // Return USBD to a disabled, event-free state before nrf-usbd takes
+        // ownership. The Adafruit bootloader and factory firmware also use it.
         p.USBD
             .usbpullup
             .write(|w| w.connect().disabled());
@@ -288,11 +281,9 @@ fn main() -> ! {
     }
     // We enable all USB interrupts except STARTED and EPDATA which are feedback loops.
     p.USBD.inten.write(|w| unsafe { w.bits(0x00fffffd) });
-    // The 0.11.0 Adafruit bootloader can hand off with HFXO already running and
-    // the HFCLKSTARTED event already consumed. nrf-hal's enable_ext_hfosc() only
-    // waits for a NEW event, which never fires when the crystal is already
-    // running — an infinite spin. Stop the crystal first so the start below is
-    // a genuine transition that generates the event.
+    // If the bootloader leaves HFXO running after consuming HFCLKSTARTED,
+    // nrf-hal waits forever for a new start event. Force a stop/start
+    // transition before handing CLOCK to nrf-hal.
     #[cfg(feature = "board-supermini-direct")]
     {
         let clock = unsafe { &*nrf52840_hal::pac::CLOCK::ptr() };
@@ -307,8 +298,8 @@ fn main() -> ! {
         clock.events_hfclkstarted.write(|w| unsafe { w.bits(0) });
     }
     let clocks = CLOCKS.write(clocks::Clocks::new(p.CLOCK).enable_ext_hfosc());
-    #[cfg(feature = "board-supermini-direct")]
-    diag_blip(1); // clocks passed (HFXO wait survived)
+    #[cfg(feature = "supermini-diagnostic")]
+    diag_blip(1);
     let usb_bus = UsbBusAllocator::new(Usbd::new(UsbPeripheral::new(p.USBD, clocks)));
     let usb_bus = USB_BUS.write(usb_bus);
     let protocol = wasefire_protocol_usb::Rpc::new(usb_bus);
@@ -323,14 +314,13 @@ fn main() -> ! {
     #[cfg(feature = "usb-serial")]
     let serial = Serial::new(SerialPort::new(usb_bus));
     board::platform::init_serial(&p.FICR);
-    #[cfg_attr(not(feature = "board-supermini-direct"), allow(unused_mut))]
     let mut usb_dev = wasefire_board_api::platform::usb_device::<_, Board>(usb_bus);
-    #[cfg(feature = "board-supermini-direct")]
-    diag_blip(2); // USB builder passed (READY + supply waits survived)
-    #[cfg(feature = "board-supermini-direct")]
-    probe_usb.set_high().unwrap();
-    #[cfg(feature = "board-supermini-direct")]
-    USB_DIAG_STAGE.store(2, Ordering::Relaxed);
+    #[cfg(feature = "supermini-diagnostic")]
+    {
+        diag_blip(2);
+        probe_usb.set_high().unwrap();
+        USB_DIAG_STAGE.store(2, Ordering::Relaxed);
+    }
     #[cfg(feature = "ble-adv")]
     let ble = {
         use alloc::boxed::Box;
@@ -345,10 +335,13 @@ fn main() -> ! {
     let ccm = Ccm::init(p.CCM, p.AAR, DataRate::_1Mbit);
     storage::init(p.NVMC);
     let storage = Some(Storage::new_store());
-    // The single-sided direct layout has no side B: update-storage region
-    // arithmetic is not valid there and its mount hangs (verified by breadcrumb
-    // bisect: story stops between blips 5 and 6). Neither platform OTA update
-    // nor applet persistence is needed for the security-key use.
+    #[cfg(feature = "supermini-diagnostic")]
+    {
+        diag_blip(3);
+        USB_DIAG_STAGE.store(3, Ordering::Relaxed);
+    }
+    // The direct target has no side B. Its platform-update API reports
+    // NotEnough instead of mounting an absent update region.
     #[cfg(not(feature = "board-supermini-direct"))]
     crate::board::platform::update::init(Storage::new_other());
     #[cfg(not(feature = "board-supermini-direct"))]
@@ -360,11 +353,29 @@ fn main() -> ! {
         Uarts::new(p.UARTE0, uart_rx, uart_tx, p.UARTE1)
     };
     let events = Events::default();
-    // UsbDeviceBuilder enables the pull-up immediately, but initialization below
-    // may outlive the host's first descriptor request. Reconnect only after all
-    // direct-board state is ready so enumeration starts with a live poll loop.
+    // Reconnect only after initialization so the host's first descriptor
+    // request reaches an active USB poll loop.
     #[cfg(feature = "board-supermini-direct")]
     usb_dev.force_reset().unwrap();
+    #[cfg(feature = "supermini-diagnostic")]
+    loop {
+        let usbd = unsafe { &*nrf52840_hal::pac::USBD::ptr() };
+        if usbd.events_usbreset.read().bits() != 0 {
+            USB_DIAG_STAGE.fetch_max(4, Ordering::Relaxed);
+        }
+        if usbd.events_ep0setup.read().bits() != 0 {
+            USB_DIAG_STAGE.fetch_max(5, Ordering::Relaxed);
+        }
+        let stage = USB_DIAG_STAGE.load(Ordering::Relaxed).clamp(1, 5) as u32;
+        let p0 = unsafe { &*nrf52840_hal::pac::P0::ptr() };
+        for _ in 0..stage {
+            p0.outset.write(|w| unsafe { w.bits(1 << 15) });
+            cortex_m::asm::delay(9_600_000);
+            p0.outclr.write(|w| unsafe { w.bits(1 << 15) });
+            cortex_m::asm::delay(9_600_000);
+        }
+        cortex_m::asm::delay(64_000_000);
+    }
     let state = State {
         events,
         buttons,
@@ -488,25 +499,14 @@ fn uarte(uarte: usize) {
 
 fn usbd() {
     with_state(|state| {
-        #[cfg(feature = "board-supermini-direct")]
+        #[cfg(feature = "supermini-diagnostic")]
         {
-            // Sample raw events before nrf-usbd can clear them.
             let usbd = unsafe { &*nrf52840_hal::pac::USBD::ptr() };
-            if usbd
-                .events_usbreset
-                .read()
-                .events_usbreset()
-                .bit_is_set()
-            {
-                USB_DIAG_STAGE.fetch_max(3, Ordering::Relaxed);
-            }
-            if usbd
-                .events_ep0setup
-                .read()
-                .events_ep0setup()
-                .bit_is_set()
-            {
+            if usbd.events_usbreset.read().bits() != 0 {
                 USB_DIAG_STAGE.fetch_max(4, Ordering::Relaxed);
+            }
+            if usbd.events_ep0setup.read().bits() != 0 {
+                USB_DIAG_STAGE.fetch_max(5, Ordering::Relaxed);
             }
         }
         let mut classes: [&mut dyn UsbClass<_>; _] = [
@@ -518,15 +518,13 @@ fn usbd() {
         ];
         #[cfg_attr(not(feature = "usb-serial"), allow(unused_variables))]
         let polled = state.usb_dev.poll(&mut classes);
-        #[cfg(feature = "board-supermini-direct")]
+        #[cfg(feature = "supermini-diagnostic")]
         if polled {
-            USB_DIAG_STAGE.fetch_max(3, Ordering::Relaxed);
+            USB_DIAG_STAGE.fetch_max(4, Ordering::Relaxed);
         }
         if state.usb_dev.state() != UsbDeviceState::Configured {
             return;
         }
-        #[cfg(feature = "board-supermini-direct")]
-        USB_DIAG_STAGE.store(5, Ordering::Relaxed);
         state.protocol.tick(|event| state.events.push(event.into()));
         #[cfg(feature = "usb-ctap")]
         state.ctap.tick(polled, |event| state.events.push(event.into()));

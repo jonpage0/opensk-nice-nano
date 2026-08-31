@@ -1,2 +1,6 @@
 build/
+dist/
+build.log
+__pycache__/
+*.pyc
 .DS_Store

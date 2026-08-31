@@ -1,20 +1,66 @@
-import pathlib
-import subprocess
-import time
+#!/usr/bin/env python3
+"""Wait for a UF2 volume, then copy one firmware image onto it."""
 
-mount = pathlib.Path("/Volumes/NICENANO")
-info = mount / "INFO_UF2.TXT"
-source = pathlib.Path(
-    "/Users/jonpage/Code/jonpage/money/context/repos/OpenSK/third_party/"
-    "wasefire/target/wasefire/opensk-supermini-direct.uf2"
-)
-for _ in range(6000):
-    if info.is_file():
+from __future__ import annotations
+
+import argparse
+import errno
+import os
+import time
+from pathlib import Path
+
+REPO = Path(__file__).resolve().parents[1]
+DEFAULT_FIRMWARE = REPO / "firmware" / "opensk-supermini-nrf52840.uf2"
+DEFAULT_MOUNT = Path("/Volumes/NICENANO")
+
+
+def wait_and_flash(source: Path, mount: Path, timeout: float) -> None:
+    source = source.resolve()
+    if not source.is_file():
+        raise SystemExit(f"firmware not found: {source}")
+    expected = source.stat().st_size
+    deadline = time.monotonic() + timeout
+    info = mount / "INFO_UF2.TXT"
+
+    while time.monotonic() < deadline:
+        if not info.is_file():
+            time.sleep(0.1)
+            continue
         time.sleep(0.4)
-        result = subprocess.run(["cp", "-X", str(source), str(mount) + "/"])
-        if result.returncode == 0:
-            print("NICENANO writable; diagnostic flashed", flush=True)
-            raise SystemExit(0)
-        print(f"mount seen but not writable yet (cp={result.returncode}); retrying", flush=True)
-    time.sleep(0.1)
-raise SystemExit("NICENANO was not writable within 10 minutes")
+        written = 0
+        try:
+            with source.open("rb") as src, (mount / source.name).open("wb", buffering=0) as dst:
+                while chunk := src.read(16 * 1024):
+                    written += dst.write(chunk)
+                os.fsync(dst.fileno())
+        except OSError as error:
+            # UF2 bootloaders reboot immediately after receiving the final
+            # block. macOS can report ENXIO/EIO while closing a complete copy.
+            detached_after_complete_copy = (
+                written == expected
+                and not mount.exists()
+                and error.errno in {errno.ENXIO, errno.EIO, errno.ENOENT}
+            )
+            if detached_after_complete_copy:
+                print(f"flashed {source.name}; device rebooted")
+                return
+            raise SystemExit(
+                f"flash failed after {written}/{expected} bytes: {error}"
+            ) from error
+        print(f"flashed {source.name} ({written} bytes)")
+        return
+
+    raise SystemExit(f"{mount} did not become writable within {timeout:g} seconds")
+
+
+def parse_args() -> argparse.Namespace:
+    parser = argparse.ArgumentParser()
+    parser.add_argument("firmware", nargs="?", type=Path, default=DEFAULT_FIRMWARE)
+    parser.add_argument("--mount", type=Path, default=DEFAULT_MOUNT)
+    parser.add_argument("--timeout", type=float, default=600)
+    return parser.parse_args()
+
+
+if __name__ == "__main__":
+    args = parse_args()
+    wait_and_flash(args.firmware, args.mount, args.timeout)

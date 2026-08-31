@@ -1,3 +1,4 @@
+// Modified 2026 by Jon Page: SuperMini nRF52840 support.
 //! A `usb-device` implementation using the USBD peripheral.
 //!
 //! Difficulties:
