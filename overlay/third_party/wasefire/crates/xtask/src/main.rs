@@ -667,6 +667,11 @@ impl RunnerOptions {
         };
         let mut cargo = Command::new("cargo");
         let mut rustflags = Vec::new();
+        let source_root = std::fs::canonicalize("../..")?;
+        rustflags.push(format!(
+            "--remap-path-prefix={}=/workspace/OpenSK",
+            source_root.display()
+        ));
         let mut features = self.features.clone();
         if flash.is_some() && self.name == RunnerName::Host {
             cargo.arg("run");
