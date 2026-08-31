@@ -18,6 +18,14 @@ The Adafruit 0.11.0 bootloader used by this port predates Nordic's firmware-driv
 
 **Verification status:** the firmware builds with APPROTECT enabled. A hardware test that confirms SWD memory reads fail is still required before the first protected release is promoted for sensitive use.
 
+## Physical access and the stock bootloader
+
+APPROTECT blocks direct debugger access. It does not make the device resistant to an attacker who can enter the stock Adafruit bootloader.
+
+The stock bootloader exposes `CURRENT.UF2` and accepts unsigned application images. A person with physical access can replace OpenSK with firmware that reads the credential store through the CPU. The current release therefore provides **no verified secure-boot, anti-rollback, or physical-tamper boundary**.
+
+Physical hardening requires a separate bootloader design that removes application readback and accepts only authenticated firmware. Until then, APPROTECT is defense in depth against SWD readout, not protection against a hostile holder of the board.
+
 ## Recovery
 
 UF2 application updates run on the CPU through the Adafruit bootloader and remain available while APPROTECT blocks SWD.
@@ -33,9 +41,9 @@ Treat `ERASEALL` as factory reset, not as an upgrade operation.
 
 ## Credential storage and upgrades
 
-The credential store occupies `0xda000..0xe0000`. Production UF2 images must not write that range. Firmware upgrades preserve credentials only when:
+The credential store occupies `0xda000..0xe0000`. The runner reserves `0xd9f00..0xda000`; production UF2 images must remain below `0xd9f00`. Firmware upgrades preserve credentials only when:
 
-- the UF2 stays below `0xda000`;
+- every UF2 block stays inside `0x26000..0xd9f00`;
 - the OpenSK store schema remains compatible;
 - the user does not flash an erase or factory-reset image;
 - recovery through `ERASEALL` is not used.

@@ -12,7 +12,10 @@ UF2_MAGIC_START1 = 0x9E5D5157
 UF2_MAGIC_END = 0x0AB16F30
 NRF52840_FAMILY = 0xADA52840
 APP_START = 0x0002_6000
+FIRMWARE_LIMIT = 0x000D_9F00
 STORE_START = 0x000D_A000
+RAM_START = 0x2000_0008
+RAM_LIMIT = 0x2004_0000
 
 
 def verify(path: Path) -> None:
@@ -21,6 +24,7 @@ def verify(path: Path) -> None:
         raise SystemExit(f"{path}: size is not a multiple of 512")
 
     addresses: set[int] = set()
+    payloads: dict[int, bytes] = {}
     ranges: list[tuple[int, int]] = []
     expected_blocks: int | None = None
     for index in range(len(data) // 512):
@@ -37,8 +41,10 @@ def verify(path: Path) -> None:
             raise SystemExit(f"{path}: invalid UF2 magic in block {index}")
         if family != NRF52840_FAMILY:
             raise SystemExit(f"{path}: unexpected family 0x{family:08x}")
-        if size > 476:
-            raise SystemExit(f"{path}: invalid payload size {size}")
+        if size != 256:
+            raise SystemExit(f"{path}: payload size {size}, expected 256")
+        if address % 256:
+            raise SystemExit(f"{path}: unaligned target 0x{address:08x}")
         if number != index:
             raise SystemExit(f"{path}: block number {number} != {index}")
         expected_blocks = total if expected_blocks is None else expected_blocks
@@ -47,6 +53,7 @@ def verify(path: Path) -> None:
         if address in addresses:
             raise SystemExit(f"{path}: duplicate address 0x{address:08x}")
         addresses.add(address)
+        payloads[address] = block[32 : 32 + size]
         ranges.append((address, address + size))
 
     if expected_blocks != len(ranges):
@@ -55,10 +62,20 @@ def verify(path: Path) -> None:
     end = max(limit for _, limit in ranges)
     if start != APP_START:
         raise SystemExit(f"{path}: starts at 0x{start:08x}, expected 0x{APP_START:08x}")
-    if end > STORE_START:
-        raise SystemExit(f"{path}: writes through 0x{end:08x}, credential store starts at 0x{STORE_START:08x}")
+    if end > FIRMWARE_LIMIT:
+        raise SystemExit(
+            f"{path}: writes through 0x{end:08x}; firmware limit is 0x{FIRMWARE_LIMIT:08x}"
+        )
+    stack, reset = struct.unpack_from("<II", payloads[APP_START])
+    if not RAM_START <= stack <= RAM_LIMIT:
+        raise SystemExit(f"{path}: invalid initial stack 0x{stack:08x}")
+    if reset & 1 == 0 or not APP_START <= (reset & ~1) < FIRMWARE_LIMIT:
+        raise SystemExit(f"{path}: invalid reset vector 0x{reset:08x}")
 
-    print(f"{path}: {len(ranges)} blocks, 0x{start:08x}..0x{end:08x}, store preserved")
+    print(
+        f"{path}: {len(ranges)} blocks, 0x{start:08x}..0x{end:08x}, "
+        f"vectors valid, store at 0x{STORE_START:08x} preserved"
+    )
 
 
 if __name__ == "__main__":

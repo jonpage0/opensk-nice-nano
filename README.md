@@ -4,7 +4,7 @@ This repository provides an OpenSK/Wasefire port for SuperMini nRF52840 boards t
 
 Tested hardware: SuperMini nRF52840 Black Gold. The initial firmware enumerated as a FIDO HID device on macOS and completed WebAuthn registration, PIN setup, and authentication in Chrome.
 
-> **Security status:** This is research firmware, not a FIDO-certified product. The production build enables nRF52840 APPROTECT on first boot. Hardware verification that SWD access is blocked is still pending. Do not use the key as the only authentication method for an account.
+> **Security status:** This is research firmware, not a FIDO-certified product. The production build enables nRF52840 APPROTECT on first boot, but the stock Adafruit bootloader still accepts unsigned firmware and exposes application readback. APPROTECT is SWD defense in depth, not a physical-security boundary. Do not use this key as the only authentication method for an account.
 
 ## Features
 
@@ -116,6 +116,7 @@ The setup script pins:
 | `scripts/verify_uf2.py` | Checks UF2 family, address bounds, and store separation |
 | `TROUBLESHOOTING.md` | Observed symptoms and diagnostic procedure |
 | `SECURITY.md` | Security properties and recovery behavior |
+| `RELEASES.md` | Release provenance, reproducibility status, and upgrade gates |
 | `THIRD_PARTY_NOTICES.md` | Upstream revisions and license notices |
 
 ## Security properties and limits
@@ -124,7 +125,8 @@ The production build programs `UICR.APPROTECT` and locks the hardened software b
 
 Recovery through CTRL-AP `ERASEALL` erases application flash, the credential store, and UICR. UF2 application upgrades remain available through the Adafruit bootloader and do not require SWD.
 
-See [SECURITY.md](SECURITY.md) before enrolling sensitive accounts.
+The stock bootloader permits physical firmware replacement. See [SECURITY.md](SECURITY.md) before enrolling any sensitive account.
+
 
 ## License
 

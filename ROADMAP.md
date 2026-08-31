@@ -1,12 +1,11 @@
 # Roadmap
 
-## Release readiness
+## Before sensitive use
 
 - Verify APPROTECT with an SWD probe on older and hardened nRF52840 configurations.
-- Verify that a PIN-protected credential survives a production firmware upgrade.
-- Add CI for production and diagnostic builds, UF2 bounds, warnings, and source pins.
-- Publish tagged firmware releases with checksums and build manifests.
 - Test at least one genuine nice!nano before claiming support.
+- Replace the stock Adafruit bootloader with an authenticated-update design that removes `CURRENT.UF2` application readback and enforces anti-rollback.
+- Add store-version migration tests before changing OpenSK revisions.
 
 ## Hardware
 
@@ -20,7 +19,7 @@
 - Upstream the SuperMini board target where its direct single-sided platform contract fits Wasefire.
 - Submit the exact Nordic MDK errata checks to nrf-usbd.
 - Replace software cryptography where nRF52840 hardware support provides a measured benefit.
-- Add store-version migration tests before changing OpenSK revisions.
+- Make builds bit-identical across different checkout paths.
 
 ## Management interface
 
