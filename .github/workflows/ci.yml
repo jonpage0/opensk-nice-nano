@@ -24,7 +24,12 @@ jobs:
         run: |
           set -o pipefail
           ./scripts/build_firmware.sh 2>&1 | tee build.log
-          if grep -q '^warning:' build.log; then
+          unexpected_warnings="$(
+            grep '^warning:' build.log |
+              grep -v 'default toolchain implicitly overridden' || true
+          )"
+          if [[ -n "$unexpected_warnings" ]]; then
+            printf '%s\n' "$unexpected_warnings" >&2
             echo 'firmware build emitted warnings' >&2
             exit 1
           fi
