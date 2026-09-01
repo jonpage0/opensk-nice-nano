@@ -1,37 +1,75 @@
-# OpenSK for SuperMini nRF52840 boards
+# OpenSK for the ICBbuy SuperMini nRF52840
 
-This repository provides an OpenSK/Wasefire port for SuperMini nRF52840 boards that use the nice!nano-compatible pinout and Adafruit UF2 bootloader.
+This repository targets the
+**[ICBbuy SuperMini nRF52840](https://circuitpython.org/board/supermini_nrf52840/)**
+Pro Micro-form-factor board sold with the black PCB / ENIG finish sometimes
+called “Black Gold.” It does **not** target a genuine nice!nano.
 
-Tested hardware: SuperMini nRF52840 Black Gold. The initial firmware enumerated as a FIDO HID device on macOS and completed WebAuthn registration, PIN setup, and authentication in Chrome.
+| Identity layer | Required value |
+| --- | --- |
+| Physical PCB | ICBbuy SuperMini nRF52840 |
+| CircuitPython board ID / control image | `supermini_nrf52840` |
+| OpenSK/Wasefire runner | `board-supermini-direct` |
+| Factory bootloader volume | `NICENANO` |
+| Factory bootloader Board-ID | `nRF52840-nicenano` |
 
-> **Security status:** This is research firmware, not a FIDO-certified product. The production build enables nRF52840 APPROTECT on first boot, but the stock Adafruit bootloader still accepts unsigned firmware and exposes application readback. APPROTECT is SWD defense in depth, not a physical-security boundary. Do not use this key as the only authentication method for an account.
+The last two values are compatibility identities advertised by the Adafruit
+bootloader shipped on the clone. They do not mean the physical board is a
+nice!nano, and they must never be used to select board-specific test firmware.
+
+Verified hardware: two matching SuperMinis completed WebAuthn registration,
+PIN setup, user presence, and authentication in Chrome. One unit then upgraded
+from Standard to APPROTECT and authenticated the credential created before the
+upgrade. The stock Adafruit bootloader still accepts unsigned firmware and
+exposes application readback, so APPROTECT is defense in depth rather than a
+physical-security boundary. This is research firmware, not a FIDO-certified
+product; do not use it as the only authentication method for an account.
 
 ## Features
 
 - CTAP2/FIDO2 and CTAP1/U2F
 - Client PIN and user verification
 - Persistent credential storage in internal flash
-- Physical user-presence input on P0.24
+- Physical user-presence input on P0.22
 - Adafruit UF2 drag-and-drop updates
-- Production and non-destructive diagnostic builds
+- Standard and opt-in APPROTECT firmware profiles
 
 ## Hardware
 
 You need:
 
-- a SuperMini nRF52840 board with the nice!nano-compatible pinout;
+- the ICBbuy SuperMini nRF52840 described in the identity table above;
 - a USB-C data cable;
-- a normally open momentary switch between P0.24 and GND.
+- a normally open momentary switch between **P0.22 and GND**.
 
-The tested board uses P0.15 for its status LED. Clone variants may use a different LED color.
+Board-specific pin facts:
+
+- P0.13 is `VCC_OFF`; this port drives it high to keep the external 3.3 V rail enabled.
+- P0.24 is connected to battery-divider circuitry on the physical PCB. Enabling
+  hardware edge counting on it hard-faulted a tested board, so it is not the
+  user-presence input.
+- CircuitPython names P0.15 as `LED`, but the visible blue indicator on the
+  tested unit behaved independently of firmware. It is not a diagnostic channel.
 
 ## Install
 
-### 1. Check the bootloader
+Run the guided installer:
 
-Double-tap reset. The `NICENANO` volume should appear. Open `INFO_UF2.TXT`.
+```bash
+python3 scripts/install.py
+```
 
-The tested configuration is:
+It identifies the bootloader, checks the S140 SoftDevice byte-for-byte,
+repairs factory corruption when found, and offers two profiles:
+
+1. **Standard** — the complete FIDO2 key without SWD lockout.
+2. **Hardened** — verifies Standard first, then installs the separate
+   APPROTECT image after explaining that the change is permanent without SWD
+   hardware.
+
+For manual installation, double-tap reset (or bridge RST to GND twice within
+approximately half a second). The `NICENANO` volume should appear. Its tested
+bootloader report is:
 
 ```text
 UF2 Bootloader 0.11.0
@@ -39,39 +77,52 @@ Board-ID: nRF52840-nicenano
 SoftDevice: S140 6.1.1
 ```
 
-If the bootloader is older, copy `firmware/update-nice_nano_bootloader-0.11.0_nosd.uf2` to `NICENANO`. This is Adafruit's unmodified 0.11.0 updater for the nice!nano board ID.
+That is the bootloader identity, not the board model. If the bootloader is
+older, copy `firmware/update-nice_nano_bootloader-0.11.0_nosd.uf2` to
+`NICENANO`. This is Adafruit's unmodified updater for that bootloader Board-ID.
 
-### 2. Flash OpenSK
+`INFO_UF2.TXT` proves only that the SoftDevice info page is intact. Check the
+actual region before flashing OpenSK:
 
-Double-tap reset again, then copy:
+```bash
+python3 scripts/check_softdevice.py
+```
+
+Then copy the selected image:
 
 ```text
 firmware/opensk-supermini-nrf52840.uf2
+firmware/opensk-supermini-nrf52840-approtect.uf2
 ```
 
-The board reboots when the copy completes. The first boot may reset once after programming `UICR.APPROTECT`.
+The first is Standard. The second enables permanent APPROTECT hardening on its
+first boot. After either manual flash, unplug USB, wait two seconds, and
+reconnect normally; the SuperMini requires this cold boot after leaving the
+UF2 bootloader. Use the guided installer unless you already understand the
+recovery implications in `SECURITY.md`.
 
-### 3. Test
+## Test
 
 Open [webauthn.io](https://webauthn.io) in Chrome or another WebAuthn browser.
 
 1. Register a credential.
-2. When the browser requests user presence, press the P0.24-to-GND button.
+2. When the browser requests user presence, press the P0.22-to-GND button.
 3. Set the authenticator PIN when prompted.
 4. Authenticate with the saved credential.
 
 ## Upgrade without losing credentials
 
-Production UF2 images write only the application region. Credential storage remains at `0xda000..0xe0000`.
+Both UF2 profiles write only the application region. Credential storage remains at `0xda000..0xe0000`.
 
-To upgrade an existing production key:
+To upgrade without losing credentials:
 
 1. Double-tap reset.
-2. Copy the new production UF2 to `NICENANO`.
-3. Power-cycle the board.
-4. Authenticate with an existing credential before deleting the old firmware copy.
+2. Copy the selected UF2 to `NICENANO`.
+3. Unplug USB, wait two seconds, and reconnect normally.
+4. Authenticate with an existing credential.
 
-Do not flash the diagnostic image onto a key unless its release notes state that the diagnostic is non-destructive. Do not use CTRL-AP `ERASEALL` to recover debug access unless you intend to erase every credential and the UICR configuration.
+Do not use CTRL-AP `ERASEALL` unless you intend to erase every credential and
+the UICR configuration.
 
 ## Build from source
 
@@ -94,7 +145,7 @@ Output:
 
 ```text
 dist/opensk-supermini-nrf52840.uf2
-dist/opensk-supermini-nrf52840-diagnostic.uf2
+dist/opensk-supermini-nrf52840-approtect.uf2
 dist/SHA256SUMS
 ```
 
@@ -110,9 +161,12 @@ The setup script pins:
 | --- | --- |
 | `firmware/` | Prebuilt UF2 images, checksums, and build manifest |
 | `overlay/` | Source files applied over pinned OpenSK and Wasefire revisions |
-| `scripts/build_firmware.sh` | Builds production and diagnostic UF2 images |
+| `scripts/build_firmware.sh` | Builds Standard and APPROTECT UF2 images |
+| `scripts/install.py` | Guided Standard/Hardened installer with SoftDevice check |
 | `scripts/flash_on_mount.py` | Waits for `NICENANO` and flashes one UF2 |
 | `scripts/flash_sequence.py` | Updates the tested bootloader, then flashes production firmware |
+| `scripts/check_softdevice.py` | Detects a corrupt SoftDevice region through the bootloader |
+| `scripts/make_sd_repair.py` | Builds a UF2 that restores genuine S140 6.1.1 |
 | `scripts/verify_uf2.py` | Checks UF2 family, address bounds, and store separation |
 | `TROUBLESHOOTING.md` | Observed symptoms and diagnostic procedure |
 | `SECURITY.md` | Security properties and recovery behavior |
@@ -121,9 +175,15 @@ The setup script pins:
 
 ## Security properties and limits
 
-The production build programs `UICR.APPROTECT` and locks the hardened software branch on nRF52840 configurations covered by Nordic erratum 249. APPROTECT blocks debugger access; it does not encrypt internal flash or add side-channel resistance.
+The Standard image leaves SWD access unchanged. The separate APPROTECT image
+programs `UICR.APPROTECT`; on newer silicon covered by Nordic erratum 249 it
+also locks the software branch for the current boot. APPROTECT blocks debugger
+access but does not encrypt flash or add side-channel resistance.
 
-Recovery through CTRL-AP `ERASEALL` erases application flash, the credential store, and UICR. UF2 application upgrades remain available through the Adafruit bootloader and do not require SWD.
+Once APPROTECT is latched, CPU `ERASEUICR` is blocked. Removing it requires
+CTRL-AP `ERASEALL` over SWD hardware, which erases application flash,
+credentials, PIN state, and UICR. UF2 application upgrades remain available,
+but they cannot undo APPROTECT.
 
 The stock bootloader permits physical firmware replacement. See [SECURITY.md](SECURITY.md) before enrolling any sensitive account.
 

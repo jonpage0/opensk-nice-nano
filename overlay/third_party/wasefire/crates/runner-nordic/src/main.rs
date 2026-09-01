@@ -178,7 +178,8 @@ fn main() -> ! {
     #[cfg(feature = "approtect")]
     security::enable(&p.NVMC, &p.UICR);
     let port0 = gpio::p0::Parts::new(p.P0);
-    // The tested SuperMini board powers its onboard status LED through P0.13.
+    // Physical target: ICBbuy SuperMini nRF52840. P0.13 is VCC_OFF; driving
+    // it high keeps the board's external 3.3 V rail enabled.
     #[cfg(feature = "board-supermini-direct")]
     let _ext_vcc = port0.p0_13.into_push_pull_output(Level::High);
     #[cfg(feature = "supermini-diagnostic")]
@@ -188,7 +189,7 @@ fn main() -> ! {
     #[cfg(feature = "supermini-diagnostic")]
     let _probe_main = port0.p0_31.into_push_pull_output(Level::High);
     #[cfg(feature = "supermini-diagnostic")]
-    let mut probe_usb = port0.p0_22.into_push_pull_output(Level::Low);
+    let mut probe_usb = port0.p0_29.into_push_pull_output(Level::Low);
     #[cfg(feature = "board-devkit")]
     let buttons = [
         Button::new(port0.p0_11.into_pullup_input().degrade()),
@@ -200,10 +201,11 @@ fn main() -> ! {
     let buttons = [Button::new(port1.p1_06.into_pullup_input().degrade())];
     #[cfg(feature = "board-makerdiary")]
     let buttons = [Button::new(port0.p0_18.into_pullup_input().degrade())];
-    // SuperMini/nice!nano-compatible boards expose P0.24 on the edge. Wire a
-    // normally-open momentary switch from the P0.24 pad to GND for user presence.
+    // P0.24 is connected to battery-divider circuitry on the physical
+    // SuperMini PCB and hard-faulted under edge counting on a tested unit.
+    // Wire a normally-open user-presence switch from P0.22 to GND.
     #[cfg(any(feature = "board-supermini", feature = "board-supermini-direct"))]
-    let buttons = [Button::new(port0.p0_24.into_pullup_input().degrade())];
+    let buttons = [Button::new(port0.p0_22.into_pullup_input().degrade())];
     #[cfg(feature = "board-devkit")]
     let leds = [
         port0.p0_13.into_push_pull_output(Level::High).degrade(),
@@ -224,7 +226,8 @@ fn main() -> ! {
         port0.p0_22.into_push_pull_output(Level::High).degrade(),
         port0.p0_24.into_push_pull_output(Level::High).degrade(),
     ];
-    // The pictured SuperMini clone's onboard blue LED is P0.15, active high.
+    // CircuitPython names P0.15 as LED, but the visible blue indicator on the
+    // tested unit is not a reliable software diagnostic channel.
     #[cfg(any(feature = "board-supermini", feature = "board-supermini-direct"))]
     let leds = [port0.p0_15.into_push_pull_output(Level::Low).degrade()];
     #[cfg(feature = "gpio")]
@@ -300,6 +303,12 @@ fn main() -> ! {
     let clocks = CLOCKS.write(clocks::Clocks::new(p.CLOCK).enable_ext_hfosc());
     #[cfg(feature = "supermini-diagnostic")]
     diag_blip(1);
+    // The ICBbuy SuperMini requires a settle after HFXO startup before
+    // nrf-usbd enables the bus. The original hardware-verified build received
+    // this interval accidentally through its LED diagnostic; keep the timing
+    // explicitly and independently of any indicator pin.
+    #[cfg(feature = "board-supermini-direct")]
+    cortex_m::asm::delay(44_800_000); // 700 ms at 64 MHz
     let usb_bus = UsbBusAllocator::new(Usbd::new(UsbPeripheral::new(p.USBD, clocks)));
     let usb_bus = USB_BUS.write(usb_bus);
     let protocol = wasefire_protocol_usb::Rpc::new(usb_bus);

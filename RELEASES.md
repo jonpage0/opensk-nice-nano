@@ -2,7 +2,7 @@
 
 Each tagged release includes:
 
-- production and diagnostic UF2 images;
+- Standard and APPROTECT UF2 images;
 - `SHA256SUMS`;
 - `BUILD-MANIFEST.json` with repository, OpenSK, Wasefire, Rust, target, feature, size, and hash provenance;
 - CI verification of UF2 family, block size, alignment, vector table, firmware bounds, and credential-store separation;
@@ -16,4 +16,7 @@ The build manifest records the exact source revisions and toolchain used for eac
 
 ## Upgrade rule
 
-A production release is blocked unless every UF2 payload byte remains inside `0x26000..0xd9f00` and a credential created by the prior release authenticates after upgrade. Diagnostic images are tested separately and are not upgrade artifacts.
+A release is blocked unless every Standard and APPROTECT UF2 payload byte
+remains inside `0x26000..0xd9f00`, Standard completes registration and
+authentication on the target board, and an existing Standard credential
+authenticates after the APPROTECT upgrade.

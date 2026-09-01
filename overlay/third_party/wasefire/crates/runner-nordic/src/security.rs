@@ -15,8 +15,12 @@ use nrf52840_hal::pac::{NVMC, UICR};
 /// `UICR.APPROTECT = 0` activates legacy hardware protection after reset. On
 /// nRF52840 configurations with hardened APPROTECT (Nordic erratum 249), the
 /// software branch is also locked for the current boot through FORCEPROTECT.
-/// Recovering debug access requires CTRL-AP ERASEALL, which erases all flash,
-/// UICR, and credentials.
+///
+/// Irreversibility, verified against the nRF52840 Product Specification: once
+/// APPROTECT is latched, `NVMC.ERASEUICR` is refused from the CPU, so no UF2
+/// image can undo this — recovery requires CTRL-AP ERASEALL over SWD, which
+/// erases all flash, UICR, and credentials. On a board whose owner has no SWD
+/// probe, enabling APPROTECT is permanent.
 pub fn enable(nvmc: &NVMC, uicr: &UICR) {
     if has_hardened_approtect() {
         // Nordic system_nrf52_approtect.h: write zero once to prevent any

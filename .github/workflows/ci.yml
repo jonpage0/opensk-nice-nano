@@ -20,7 +20,7 @@ jobs:
       - run: bash -n setup.sh scripts/build_firmware.sh
       - run: python3 -m py_compile scripts/*.py
       - run: ./setup.sh
-      - name: Build production and diagnostic firmware
+      - name: Build Standard and APPROTECT firmware
         run: |
           set -o pipefail
           ./scripts/build_firmware.sh 2>&1 | tee build.log

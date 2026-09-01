@@ -8,27 +8,35 @@ Use a commercial security key as the primary or recovery method for important ac
 
 ## Access-port protection
 
-The production build enables nRF52840 APPROTECT:
+The release has two profiles. **Standard** leaves SWD access unchanged.
+**Hardened** installs a separate APPROTECT image:
 
 1. On first boot it programs `UICR.APPROTECT = 0` through NVMC.
 2. It resets so hardware protection takes effect.
-3. On nRF52840 configurations covered by Nordic erratum 249, it writes `APPROTECT.FORCEPROTECT = 0` to lock the software branch for the current boot.
+3. On nRF52840 configurations covered by Nordic erratum 249, it writes
+   `APPROTECT.FORCEPROTECT = 0` to lock the software branch for the current boot.
 
-The Adafruit 0.11.0 bootloader used by this port predates Nordic's firmware-driven APPROTECT-disable support and does not write `APPROTECT.DISABLE` during startup.
+The Adafruit 0.11.0 bootloader used by this port predates Nordic's
+firmware-driven APPROTECT-disable support and does not write
+`APPROTECT.DISABLE` during startup.
 
-**Verification status:** the firmware builds with APPROTECT enabled. A hardware test that confirms SWD memory reads fail is still required before the first protected release is promoted for sensitive use.
+**Verification status:** a target SuperMini upgraded from Standard to Hardened,
+cold-booted, and authenticated a credential created before the upgrade. Actual
+SWD readout rejection remains unverified because no SWD probe was available.
 
 ## Physical access and the stock bootloader
 
 APPROTECT blocks direct debugger access. It does not make the device resistant to an attacker who can enter the stock Adafruit bootloader.
 
-The stock bootloader exposes `CURRENT.UF2` through `USER_FLASH_END = 0xea000`. That range directly includes the credential store at `0xda000..0xe0000`. It also accepts unsigned nRF52840 application images, so a person with physical access can both read the current store and replace OpenSK with firmware that reads it through the CPU. The current release therefore provides **no verified secure-boot, anti-rollback, or physical-tamper boundary**.
+The stock bootloader exposes `CURRENT.UF2` through `USER_FLASH_END = 0xea000`. That range directly includes the credential store at `0xda000..0xe0000`. It also accepts unsigned nRF52840 application images across the whole window `0x1000..0xea000` — the SoftDevice region included — so a person with physical access can read the current store, replace OpenSK with firmware that reads it through the CPU, or silently corrupt the SoftDevice under an intact-looking installation. The current release therefore provides **no verified secure-boot, anti-rollback, or physical-tamper boundary**.
 
 Physical hardening requires a separate bootloader design that removes application readback and accepts only authenticated firmware. Until then, APPROTECT is defense in depth against SWD readout, not protection against a hostile holder of the board.
 
 ## Recovery
 
 UF2 application updates run on the CPU through the Adafruit bootloader and remain available while APPROTECT blocks SWD.
+
+Once APPROTECT is latched by a reset, the nRF52840 refuses `NVMC.ERASEUICR` from the CPU (Product Specification, NVMC instruction table). No UF2 image can therefore undo APPROTECT: the only removal path is CTRL-AP `ERASEALL` over SWD hardware. For an owner without an SWD probe, enabling APPROTECT is permanent.
 
 CTRL-AP `ERASEALL` removes APPROTECT but also erases:
 
