@@ -15,7 +15,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - run: sudo apt-get update && sudo apt-get install -y libusb-1.0-0-dev pkg-config
+      - run: sudo apt-get update && sudo apt-get install -y libusb-1.0-0-dev libudev-dev pkg-config
       - run: rustup toolchain install nightly-2026-06-03 --profile minimal --component rust-src,llvm-tools-preview --target thumbv7em-none-eabi
       - run: bash -n setup.sh scripts/build_firmware.sh
       - run: python3 -m py_compile scripts/*.py
